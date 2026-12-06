@@ -1,5 +1,9 @@
 # YaliOS
 
+[![CI](https://github.com/0x5t4l1n/YaliOS/actions/workflows/ci.yml/badge.svg)](https://github.com/0x5t4l1n/YaliOS/actions/workflows/ci.yml)
+[![Docker Publish](https://github.com/0x5t4l1n/YaliOS/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/0x5t4l1n/YaliOS/actions/workflows/docker-publish.yml)
+[![GHCR Package](https://img.shields.io/badge/ghcr.io-0x5t4l1n%2Fyalios-blue?logo=docker)](https://github.com/0x5t4l1n/YaliOS/pkgs/container/yalios)
+
 The first bootable YaliOS kernel: a minimal `no_std` Rust x86_64 kernel that
 boots through the `bootloader` crate and runs in QEMU BIOS mode.
 
@@ -97,3 +101,108 @@ is no PCI interrupt routing, allocator, USB, network, framebuffer, or generic
 device-driver framework yet.
 - Panic handler that reports a kernel panic and halts
 - CPU halt loop to avoid spinning while idle
+
+## Docker and GHCR
+
+YaliOS is a bare-metal x86_64 kernel, not a Linux userland binary. Inside Docker,
+**YaliOS runs as a guest OS inside QEMU BIOS emulation** (`qemu-system-x86_64`
+with software TCG emulation by default), so it does not require `--privileged`,
+KVM, or physical disk access.
+
+### Run directly from GHCR
+
+```bash
+docker run --rm -it ghcr.io/0x5t4l1n/yalios:latest
+```
+
+To exit QEMU from the serial console, press `Ctrl+A` followed by `X`.
+
+### Persistent virtual disk usage
+
+By default, each container run initializes a fresh, disposable 64 MiB virtual
+disk without preconfigured user accounts. To persist YaliFS state and user
+accounts across container restarts, mount a volume at `/data`:
+
+```bash
+docker volume create yalios-data
+docker run --rm -it -v yalios-data:/data ghcr.io/0x5t4l1n/yalios:latest
+```
+
+If using a host bind mount instead of a named volume, ensure the host directory
+is writable by UID/GID `10001` (the non-root `yalios` container user):
+
+```bash
+mkdir -p ./yalios-data && chown 10001:10001 ./yalios-data
+docker run --rm -it -v "$(pwd)/yalios-data:/data" ghcr.io/0x5t4l1n/yalios:latest
+```
+
+### Local Docker builds
+
+Build and run the minimal runtime image (`linux/amd64`):
+
+```bash
+docker build --platform linux/amd64 -t yalios:local .
+docker run --rm -it yalios:local
+```
+
+### Containerized development (`build-env`)
+
+The `build-env` target provides the pinned Rust nightly toolchain, `rust-src`,
+`llvm-tools-preview`, `rustfmt`, `clippy`, `lld`, `cargo-bootimage`, and
+`qemu-system-x86_64`:
+
+```bash
+docker build --platform linux/amd64 --target build-env -t yalios:build-env .
+
+# Run formatting, Clippy, release bootimage build, and QEMU persistence tests
+docker run --rm -v "$(pwd):/workspace" yalios:build-env sh -c '
+  cargo fmt --check &&
+  cargo clippy --bin yali_os &&
+  cargo bootimage --release &&
+  python3 scripts/test-yalios.py --bootimage target/x86_64-yali/release/bootimage-yali_os.bin
+'
+```
+
+You can also pull the prebuilt development environment from GHCR:
+
+```bash
+docker pull ghcr.io/0x5t4l1n/yalios:build-env
+```
+
+### Image versioning
+
+Published images in `ghcr.io/0x5t4l1n/yalios` use the following tags:
+
+- `latest` — latest validated build from `main`
+- `sha-<commit>` — immutable commit-specific build
+- `vX.Y.Z` — semantic version releases from `v*.*.*` Git tags
+- `build-env` — containerized Rust/QEMU development and CI environment
+
+### CI/CD architecture
+
+- **CI (`.github/workflows/ci.yml`):** Runs on pull requests, pushes to `main`,
+  and manual dispatch. Builds `build-env`, validates `cargo fmt --check`,
+  `cargo clippy --bin yali_os`, `cargo bootimage --release`, and the portable
+  two-boot YaliFS/permission test suite (`scripts/test-yalios.py`), verifies
+  headless Docker boot output (`YaliOS 0.1`, `Kernel online`, `yali:/>`), and
+  scans the runtime image with Trivy.
+- **GHCR Publishing (`.github/workflows/docker-publish.yml`):** Runs on pushes
+  to `main`, `v*.*.*` tags, and manual dispatch (never on pull requests).
+  Publishes `runtime` and `build-env` images to GHCR with `GITHUB_TOKEN`, OCI
+  metadata labels, SBOMs, and SLSA build provenance only after full build, boot,
+  and Trivy validation passes.
+
+> **Note on GHCR visibility:** After the first workflow publish, verify in
+> GitHub **Package settings** that `ghcr.io/0x5t4l1n/yalios` is linked to the
+> `0x5t4l1n/YaliOS` repository and set to **Public** visibility if unauthenticated
+> `docker pull` is desired.
+
+### Troubleshooting
+
+- **TTY / interactive input issues:** Always pass `-it` (`docker run --rm -it ...`)
+  so QEMU receives an interactive TTY for serial input.
+- **Bind-mount permission denied on `/data`:** The container runs as non-root
+  user `yalios` (UID `10001`). Use a named Docker volume (`-v yalios-data:/data`)
+  or `chown 10001:10001` on your host directory.
+- **Host architecture:** The image currently targets `linux/amd64`. On Apple
+  Silicon or ARM hosts, Docker Desktop runs it via emulation with `--platform linux/amd64`.

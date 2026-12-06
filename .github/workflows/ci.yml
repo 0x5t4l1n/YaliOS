@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Build, Test, and Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d47451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build build-env image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: build-env
+          platforms: linux/amd64
+          load: true
+          tags: yalios:build-env
+          cache-from: type=gha,scope=build-env
+          cache-to: type=gha,mode=max,scope=build-env
+
+      - name: Cache Cargo registry and build target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .ci-cache/cargo-registry
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'x86_64-yali.json') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Run formatting, Clippy, kernel build, and QEMU persistence tests
+        run: |
+          mkdir -p .ci-cache/cargo-registry
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -v "${{ github.workspace }}/.ci-cache/cargo-registry:/usr/local/cargo/registry" \
+            yalios:build-env \
+            sh -c '
+              set -eu
+              cargo fmt --check
+              cargo clippy --bin yali_os
+              cargo bootimage --release
+              python3 scripts/test-yalios.py --bootimage target/x86_64-yali/release/bootimage-yali_os.bin
+            '
+
+      - name: Build runtime Docker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64
+          load: true
+          tags: yalios:ci-test
+          cache-from: type=gha,scope=runtime
+          cache-to: type=gha,mode=max,scope=runtime
+
+      - name: Verify headless Docker container boot
+        run: |
+          set -eu
+          timeout 15 docker run --rm --name yalios-ci-boot yalios:ci-test > boot.log 2>&1 || true
+          cat boot.log
+          grep -Fq "YaliOS 0.1" boot.log
+          grep -Fq "Kernel online" boot.log
+          grep -Fq "yali:/>" boot.log
+
+      - name: Clean up QEMU test container if still present
+        if: always()
+        run: docker rm -f yalios-ci-boot >/dev/null 2>&1 || true
+
+      - name: Scan runtime image with Trivy
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: yalios:ci-test
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH

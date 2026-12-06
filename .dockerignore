@@ -1,0 +1,13 @@
+target/
+.git/
+.github/
+data/
+*.img
+*.bin
+*.log
+build-install-test.ps1
+build-install-test.cmd
+run-shell.cmd
+README.md
+LICENSE
+SECURITY.md

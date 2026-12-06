@@ -10,7 +10,7 @@ $imageSize = 64MB
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue | Stop-Process -Force
 $vsDevCmd = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat'
-$buildCommand = "call `"$vsDevCmd`" -arch=x64 >nul && set `"PATH=C:\Users\$env:USERNAME\.cargo\bin;C:\Program Files\qemu;%PATH%`" && cargo bootimage"
+$buildCommand = "call `"$vsDevCmd`" -arch=x64 >nul && set `"PATH=C:\Users\$env:USERNAME\.cargo\bin;C:\Program Files\LLVM\bin;C:\Program Files\qemu;%PATH%`" && cargo bootimage"
 Write-Host 'Building YaliOS boot image...'
 cmd.exe /d /c $buildCommand
 $bootExit = $LASTEXITCODE
