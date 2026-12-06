@@ -1,0 +1,156 @@
+name: Docker Publish
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate Build and Boot
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d47451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build build-env image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: build-env
+          platforms: linux/amd64
+          load: true
+          tags: yalios:build-env
+          cache-from: type=gha,scope=build-env
+          cache-to: type=gha,mode=max,scope=build-env
+
+      - name: Run formatting, Clippy, kernel build, and QEMU persistence tests
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            yalios:build-env \
+            sh -c '
+              set -eu
+              cargo fmt --check
+              cargo clippy --bin yali_os
+              cargo bootimage --release
+              python3 scripts/test-yalios.py --bootimage target/x86_64-yali/release/bootimage-yali_os.bin
+            '
+
+      - name: Build runtime Docker image for validation
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64
+          load: true
+          tags: yalios:publish-test
+          cache-from: type=gha,scope=runtime
+          cache-to: type=gha,mode=max,scope=runtime
+
+      - name: Verify headless Docker container boot
+        run: |
+          set -eu
+          timeout 15 docker run --rm --name yalios-publish-boot yalios:publish-test > boot.log 2>&1 || true
+          cat boot.log
+          grep -Fq "YaliOS 0.1" boot.log
+          grep -Fq "Kernel online" boot.log
+          grep -Fq "yali:/>" boot.log
+
+      - name: Clean up QEMU test container if still present
+        if: always()
+        run: docker rm -f yalios-publish-boot >/dev/null 2>&1 || true
+
+      - name: Scan runtime image with Trivy
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: yalios:publish-test
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+
+  publish:
+    name: Publish to GHCR
+    needs: validate
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d47451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/0x5t4l1n/yalios
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-
+            type=semver,pattern={{version}}
+          labels: |
+            org.opencontainers.image.title=YaliOS
+            org.opencontainers.image.description=Minimal no_std Rust x86_64 operating system running in QEMU BIOS emulation
+            org.opencontainers.image.url=https://github.com/0x5t4l1n/YaliOS
+            org.opencontainers.image.source=https://github.com/0x5t4l1n/YaliOS
+            org.opencontainers.image.licenses=GPL-3.0
+
+      - name: Build and push runtime image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=runtime
+          cache-to: type=gha,mode=max,scope=runtime
+
+      - name: Build and push build-env image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: build-env
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/0x5t4l1n/yalios:build-env
+          labels: ${{ steps.meta.outputs.labels }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=build-env
+          cache-to: type=gha,mode=max,scope=build-env

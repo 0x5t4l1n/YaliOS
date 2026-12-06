@@ -2,15 +2,15 @@
 #![no_main]
 #![feature(abi_x86_interrupt)]
 
+mod auth;
 mod disk;
 mod fs;
 mod hardware;
-mod auth;
 
+use auth::ROOT_UID;
 use bootloader::{entry_point, BootInfo};
 use core::fmt::{self, Write};
 use disk::IdeDisk;
-use auth::ROOT_UID;
 use fs::{FileSystem, FsError};
 use spin::{Mutex, Once};
 use x86_64::structures::idt::{InterruptDescriptorTable, InterruptStackFrame};
@@ -251,22 +251,44 @@ fn print_prompt(fs: &FileSystem<IdeDisk>) {
 }
 
 fn write_decimal(mut number: usize) {
-    let mut digits = [0u8; 20]; let mut length = 0;
-    if number == 0 { serial_write("0"); return; }
-    while number > 0 { digits[length] = b'0' + (number % 10) as u8; length += 1; number /= 10; }
-    for index in (0..length).rev() { unsafe { serial_out(0x3f8, digits[index]); } }
+    let mut digits = [0u8; 20];
+    let mut length = 0;
+    if number == 0 {
+        serial_write("0");
+        return;
+    }
+    while number > 0 {
+        digits[length] = b'0' + (number % 10) as u8;
+        length += 1;
+        number /= 10;
+    }
+    for index in (0..length).rev() {
+        unsafe {
+            serial_out(0x3f8, digits[index]);
+        }
+    }
 }
 
 fn parse_octal(input: &str) -> Option<u16> {
-    if input.is_empty() || input.len() > 3 { return None; }
+    if input.is_empty() || input.len() > 3 {
+        return None;
+    }
     let mut value = 0u16;
-    for byte in input.bytes() { if !(b'0'..=b'7').contains(&byte) { return None; } value = value * 8 + (byte - b'0') as u16; }
+    for byte in input.bytes() {
+        if !(b'0'..=b'7').contains(&byte) {
+            return None;
+        }
+        value = value * 8 + (byte - b'0') as u16;
+    }
     Some(value)
 }
 
 fn password_nonce() -> u64 {
-    let low: u32; let high: u32;
-    unsafe { core::arch::asm!("rdtsc", out("eax") low, out("edx") high, options(nomem, nostack, preserves_flags)); }
+    let low: u32;
+    let high: u32;
+    unsafe {
+        core::arch::asm!("rdtsc", out("eax") low, out("edx") high, options(nomem, nostack, preserves_flags));
+    }
     ((high as u64) << 32) | low as u64
 }
 
@@ -305,9 +327,16 @@ fn parse_ls(input: &str) -> (bool, bool, Option<&str>, bool) {
     let mut invalid = false;
     for word in input.split(' ').filter(|word| !word.is_empty()) {
         if path.is_none() && word.as_bytes().first() == Some(&b'-') {
-            if word.len() == 1 { invalid = true; continue; }
+            if word.len() == 1 {
+                invalid = true;
+                continue;
+            }
             for flag in word.as_bytes()[1..].iter() {
-                match flag { b'a' => show_hidden = true, b'l' => long = true, _ => invalid = true }
+                match flag {
+                    b'a' => show_hidden = true,
+                    b'l' => long = true,
+                    _ => invalid = true,
+                }
             }
         } else if path.is_none() {
             path = Some(word);
@@ -318,7 +347,11 @@ fn parse_ls(input: &str) -> (bool, bool, Option<&str>, bool) {
     (show_hidden, long, path, invalid)
 }
 
-enum ShellAction { None, BeginLogin, BeginSetup }
+enum ShellAction {
+    None,
+    BeginLogin,
+    BeginSetup,
+}
 
 fn execute_command(command: &[u8], fs: &mut FileSystem<IdeDisk>, uid: u32) -> ShellAction {
     let command = core::str::from_utf8(command).unwrap_or("");
@@ -392,7 +425,13 @@ fn execute_command(command: &[u8], fs: &mut FileSystem<IdeDisk>, uid: u32) -> Sh
     ShellAction::None
 }
 
-enum InputMode { Command, LoginUser, LoginPassword, SetupRootPassword, SetupUserPassword }
+enum InputMode {
+    Command,
+    LoginUser,
+    LoginPassword,
+    SetupRootPassword,
+    SetupUserPassword,
+}
 
 fn shell() -> ! {
     let mut buffer = [0u8; COMMAND_BUFFER_SIZE];
@@ -409,42 +448,152 @@ fn shell() -> ! {
     let mut fs = FileSystem::new(IdeDisk::new());
     match fs.mount() {
         Ok(()) => serial_write("YaliFS mounted from the installed disk\n"),
-        Err(FsError::NotFormatted) => serial_write("YaliFS: installed disk is not formatted; use format /dev/yali-test\n"),
+        Err(FsError::NotFormatted) => {
+            serial_write("YaliFS: installed disk is not formatted; use format /dev/yali-test\n")
+        }
         Err(error) => print_fs_error(error),
     }
 
     serial_write("\nYaliOS shell\n");
-    if fs.users_configured() { mode = InputMode::LoginUser; serial_write("login: "); }
-    else { mode = InputMode::Command; serial_write("accounts are not configured; run setup-users\n"); print_prompt(&fs); }
+    if fs.users_configured() {
+        mode = InputMode::LoginUser;
+        serial_write("login: ");
+    } else {
+        mode = InputMode::Command;
+        serial_write("accounts are not configured; run setup-users\n");
+        print_prompt(&fs);
+    }
 
     loop {
         let input = serial_read().or_else(keyboard_read);
         if let Some(byte) = input {
-            if byte == b'\n' && suppress_lf { suppress_lf = false; continue; }
+            if byte == b'\n' && suppress_lf {
+                suppress_lf = false;
+                continue;
+            }
             suppress_lf = byte == b'\r';
             match mode {
                 InputMode::Command => match byte {
-                    b'\r' | b'\n' => { serial_write("\n"); let action = execute_command(&buffer[..length], &mut fs, uid); length = 0; match action { ShellAction::None => print_prompt(&fs), ShellAction::BeginLogin => { uid = ROOT_UID; mode = InputMode::LoginUser; serial_write("login: "); }, ShellAction::BeginSetup => { secret_length = 0; mode = InputMode::SetupRootPassword; serial_write("root password (8+ chars): "); } } }
-                    8 | 127 if length > 0 => { length -= 1; serial_write("\x08 \x08"); }
-                    0x20..=0x7e if length < COMMAND_BUFFER_SIZE - 1 => { buffer[length] = byte; length += 1; unsafe { serial_out(0x3f8, byte) }; }
+                    b'\r' | b'\n' => {
+                        serial_write("\n");
+                        let action = execute_command(&buffer[..length], &mut fs, uid);
+                        length = 0;
+                        match action {
+                            ShellAction::None => print_prompt(&fs),
+                            ShellAction::BeginLogin => {
+                                uid = ROOT_UID;
+                                mode = InputMode::LoginUser;
+                                serial_write("login: ");
+                            }
+                            ShellAction::BeginSetup => {
+                                secret_length = 0;
+                                mode = InputMode::SetupRootPassword;
+                                serial_write("root password (8+ chars): ");
+                            }
+                        }
+                    }
+                    8 | 127 if length > 0 => {
+                        length -= 1;
+                        serial_write("\x08 \x08");
+                    }
+                    0x20..=0x7e if length < COMMAND_BUFFER_SIZE - 1 => {
+                        buffer[length] = byte;
+                        length += 1;
+                        unsafe { serial_out(0x3f8, byte) };
+                    }
                     _ => {}
                 },
                 InputMode::LoginUser => match byte {
-                    b'\r' | b'\n' => { serial_write("\n"); if length == 0 || length > 8 { serial_write("login failed\nlogin: "); } else { login_name[..length].copy_from_slice(&buffer[..length]); login_name_length = length; secret_length = 0; mode = InputMode::LoginPassword; serial_write("password: "); } length = 0; }
-                    8 | 127 if length > 0 => { length -= 1; serial_write("\x08 \x08"); }
-                    0x20..=0x7e if length < 8 => { buffer[length] = byte; length += 1; unsafe { serial_out(0x3f8, byte) }; }
+                    b'\r' | b'\n' => {
+                        serial_write("\n");
+                        if length == 0 || length > 8 {
+                            serial_write("login failed\nlogin: ");
+                        } else {
+                            login_name[..length].copy_from_slice(&buffer[..length]);
+                            login_name_length = length;
+                            secret_length = 0;
+                            mode = InputMode::LoginPassword;
+                            serial_write("password: ");
+                        }
+                        length = 0;
+                    }
+                    8 | 127 if length > 0 => {
+                        length -= 1;
+                        serial_write("\x08 \x08");
+                    }
+                    0x20..=0x7e if length < 8 => {
+                        buffer[length] = byte;
+                        length += 1;
+                        unsafe { serial_out(0x3f8, byte) };
+                    }
                     _ => {}
                 },
                 InputMode::LoginPassword => match byte {
-                    b'\r' | b'\n' => { serial_write("\n"); let name = core::str::from_utf8(&login_name[..login_name_length]).unwrap_or(""); let password = core::str::from_utf8(&secret[..secret_length]).unwrap_or(""); if let Some(credentials) = fs.authenticate(name, password) { uid = credentials.uid; let _ = fs.change_dir_as(uid, "/"); mode = InputMode::Command; serial_write("login successful\n"); print_prompt(&fs); } else { serial_write("login failed\nlogin: "); mode = InputMode::LoginUser; } length = 0; secret_length = 0; }
-                    8 | 127 if secret_length > 0 => { secret_length -= 1; }
-                    0x20..=0x7e if secret_length < secret.len() => { secret[secret_length] = byte; secret_length += 1; }
+                    b'\r' | b'\n' => {
+                        serial_write("\n");
+                        let name =
+                            core::str::from_utf8(&login_name[..login_name_length]).unwrap_or("");
+                        let password = core::str::from_utf8(&secret[..secret_length]).unwrap_or("");
+                        if let Some(credentials) = fs.authenticate(name, password) {
+                            uid = credentials.uid;
+                            let _ = fs.change_dir_as(uid, "/");
+                            mode = InputMode::Command;
+                            serial_write("login successful\n");
+                            print_prompt(&fs);
+                        } else {
+                            serial_write("login failed\nlogin: ");
+                            mode = InputMode::LoginUser;
+                        }
+                        length = 0;
+                        secret_length = 0;
+                    }
+                    8 | 127 if secret_length > 0 => {
+                        secret_length -= 1;
+                    }
+                    0x20..=0x7e if secret_length < secret.len() => {
+                        secret[secret_length] = byte;
+                        secret_length += 1;
+                    }
                     _ => {}
                 },
                 InputMode::SetupRootPassword | InputMode::SetupUserPassword => match byte {
-                    b'\r' | b'\n' => { serial_write("\n"); if secret_length < 8 { serial_write("password must be at least 8 characters\n"); } else if matches!(mode, InputMode::SetupRootPassword) { root_secret[..secret_length].copy_from_slice(&secret[..secret_length]); root_secret_length = secret_length; secret_length = 0; mode = InputMode::SetupUserPassword; serial_write("user password (8+ chars): "); } else { let root = core::str::from_utf8(&root_secret[..root_secret_length]).unwrap_or(""); let user = core::str::from_utf8(&secret[..secret_length]).unwrap_or(""); match fs.setup_users(root, user, password_nonce()) { Ok(()) => { uid = ROOT_UID; mode = InputMode::Command; serial_write("accounts created; logged in as root\n"); print_prompt(&fs); }, Err(error) => { print_fs_error(error); mode = InputMode::Command; print_prompt(&fs); } } secret_length = 0; } }
-                    8 | 127 if secret_length > 0 => { secret_length -= 1; }
-                    0x20..=0x7e if secret_length < secret.len() => { secret[secret_length] = byte; secret_length += 1; }
+                    b'\r' | b'\n' => {
+                        serial_write("\n");
+                        if secret_length < 8 {
+                            serial_write("password must be at least 8 characters\n");
+                        } else if matches!(mode, InputMode::SetupRootPassword) {
+                            root_secret[..secret_length].copy_from_slice(&secret[..secret_length]);
+                            root_secret_length = secret_length;
+                            secret_length = 0;
+                            mode = InputMode::SetupUserPassword;
+                            serial_write("user password (8+ chars): ");
+                        } else {
+                            let root = core::str::from_utf8(&root_secret[..root_secret_length])
+                                .unwrap_or("");
+                            let user = core::str::from_utf8(&secret[..secret_length]).unwrap_or("");
+                            match fs.setup_users(root, user, password_nonce()) {
+                                Ok(()) => {
+                                    uid = ROOT_UID;
+                                    mode = InputMode::Command;
+                                    serial_write("accounts created; logged in as root\n");
+                                    print_prompt(&fs);
+                                }
+                                Err(error) => {
+                                    print_fs_error(error);
+                                    mode = InputMode::Command;
+                                    print_prompt(&fs);
+                                }
+                            }
+                            secret_length = 0;
+                        }
+                    }
+                    8 | 127 if secret_length > 0 => {
+                        secret_length -= 1;
+                    }
+                    0x20..=0x7e if secret_length < secret.len() => {
+                        secret[secret_length] = byte;
+                        secret_length += 1;
+                    }
                     _ => {}
                 },
             }

@@ -7,7 +7,7 @@ json-target-spec = true
 target = "x86_64-yali.json"
 
 [target.x86_64-yali]
-linker = "C:\\Program Files\\LLVM\\bin\\ld.lld.exe"
+linker = "ld.lld"
 
 [target.'cfg(target_os = "none")']
 runner = "bootimage runner"
