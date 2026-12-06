@@ -64,7 +64,8 @@ LABEL org.opencontainers.image.title="YaliOS" \
       org.opencontainers.image.source="https://github.com/0x5t4l1n/YaliOS" \
       org.opencontainers.image.licenses="GPL-3.0"
 
-RUN apk add --no-cache qemu-system-x86_64 \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache qemu-system-x86_64 \
     && addgroup -g 10001 -S yalios \
     && adduser -u 10001 -S -G yalios -h /home/yalios -s /sbin/nologin yalios \
     && mkdir -p /opt/yalios /data \
