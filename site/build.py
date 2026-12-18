@@ -189,6 +189,9 @@ def build(root: Path, out: Path, site_url: str, built: str) -> dict:
 
     template = (HERE / "template.html").read_text(encoding="utf-8")
     site_url = site_url.rstrip("/")
+    # GitHub reports an http:// base URL until HTTPS is enforced; public pages are always served over https.
+    if site_url.startswith("http://") and not re.match(r"http://(localhost|127\.|\[::1\])", site_url):
+        site_url = "https://" + site_url[len("http://"):]
     repo_url = f"https://github.com/{REPO}"
     search_index = []
     sitemap = []

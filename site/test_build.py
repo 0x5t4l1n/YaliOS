@@ -177,6 +177,12 @@ class BuildTests(unittest.TestCase):
         build.build(self.root, self.out, SITE, "2026-12-18")
         self.assertIn('<a href="https://example.net/x" rel="noopener">', self.read("troubleshooting.html"))
 
+    def test_http_site_url_is_upgraded_to_https_except_localhost(self):
+        build.build(self.root, self.out, "http://docs.example.org", "2026-12-18")
+        self.assertIn('href="https://docs.example.org/"', self.read("index.html"))
+        build.build(self.root, self.out, "http://127.0.0.1:8000", "2026-12-18")
+        self.assertIn('href="http://127.0.0.1:8000/"', self.read("index.html"))
+
     def test_refuses_to_clear_unrelated_directory(self):
         other = Path(self._t.name) / "other"
         other.mkdir()
