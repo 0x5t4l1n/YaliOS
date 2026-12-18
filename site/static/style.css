@@ -1,0 +1,140 @@
+/* YaliOS docs.
+   Identity: the shell prompt. The wordmark is "yali>" in monospace, the same prompt the OS prints at boot,
+   and monospace is used only where the content is literal (commands, code, the prompt).
+   Palette: slate ink (#14212b) for the header and text, warm paper (#fbfaf7) for the page, one rust accent
+   (#8a3207) for links and the focus ring. Rust, because the kernel is written in Rust.
+   Body face: system UI sans. A docs reader needs speed and legibility, not a webfont download.
+   Light only: docs are read next to a terminal that is usually dark, so a light page gives the strongest
+   separation between "what the docs say" and "what the terminal prints".
+   Dials: ENERGY 1 / RHYTHM 1 / MOTION 1. Hover and press states only, no animation. */
+
+:root {
+  --ink: #14212b;
+  --paper: #fbfaf7;
+  --code-bg: #f0ede6;
+  --line: #d8d3c8;
+  --muted: #4a5560;
+  --accent: #8a3207;
+  --prompt: #f2b27a;
+}
+
+html { font-size: 100%; scroll-padding-top: 4.5rem; }
+* { box-sizing: border-box; }
+
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font: 1rem/1.65 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+a { color: var(--accent); text-underline-offset: 2px; cursor: pointer; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+button, input, label[for], summary { cursor: pointer; }
+input { cursor: text; }
+
+code, pre, .prompt { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+
+.skip { position: absolute; left: -9999px; margin: 0; }
+.skip:focus-within { position: fixed; left: 8px; top: 8px; z-index: 50; background: var(--paper); padding: 6px 10px; border: 2px solid var(--accent); }
+
+/* Header */
+.top { background: var(--ink); color: #fff; position: sticky; top: 0; z-index: 20; }
+.top-inner { max-width: 74rem; margin: 0 auto; padding: .6rem 1rem; display: flex; align-items: center; gap: 1rem; }
+.brand, .brand:visited { color: #fff; text-decoration: none; font-weight: 700; font-size: 1.15rem; white-space: nowrap; }
+.brand:hover { text-decoration: underline; }
+.prompt { color: var(--prompt); font-weight: 700; }
+.brand-doc { font-weight: 400; color: #c9d3dc; }
+.gh, .gh:visited { color: #fff; margin-left: auto; padding: .4rem .2rem; }
+.gh:hover { color: var(--prompt); }
+
+.search { position: relative; flex: 1 1 16rem; max-width: 26rem; margin: 0; }
+.search label { position: absolute; left: -9999px; }
+.search input {
+  width: 100%; font: inherit; padding: .4rem .7rem; color: var(--ink); background: #fff;
+  border: 2px solid #8d9aa6; border-radius: 4px;
+}
+.search input:focus-visible { outline: 3px solid var(--prompt); outline-offset: 1px; }
+.results {
+  list-style: none; margin: 4px 0 0; padding: 0; position: absolute; left: 0; right: 0; background: #fff; color: var(--ink);
+  border: 2px solid var(--ink); border-radius: 4px; max-height: 60vh; overflow: auto; box-shadow: 0 4px 12px rgba(20, 33, 43, .25);
+}
+.results[hidden] { display: none; }
+.results li { border-bottom: 1px solid var(--line); }
+.results li:last-child { border-bottom: 0; }
+.results a, .results a:visited { display: block; padding: .5rem .7rem; color: var(--ink); text-decoration: none; }
+.results a:hover, .results a:focus-visible, .results a[aria-selected="true"] { background: var(--code-bg); outline-offset: -3px; }
+.results strong { display: block; color: var(--accent); }
+.results span { display: block; font-size: .875rem; color: var(--muted); }
+.results .none { padding: .6rem .7rem; color: var(--muted); }
+
+/* Layout */
+.layout { max-width: 74rem; margin: 0 auto; display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); gap: 2rem; padding: 0 1rem; }
+.side { position: sticky; top: 3.6rem; align-self: start; max-height: calc(100vh - 4rem); overflow: auto; padding: 1.5rem 0; }
+.side ul { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--line); }
+.side a, .side a:visited { display: block; padding: .35rem .8rem; color: var(--ink); text-decoration: none; margin-left: -2px; border-left: 2px solid transparent; }
+.side a:hover { background: var(--code-bg); }
+.side a[aria-current="page"] { border-left-color: var(--accent); color: var(--accent); font-weight: 700; background: var(--code-bg); }
+
+main { min-width: 0; padding: 1.5rem 0 3rem; max-width: 50rem; }
+main:focus { outline: none; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 1rem; }
+.doc h2 { font-size: 1.4rem; line-height: 1.3; margin: 2.2rem 0 .6rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.doc h3 { font-size: 1.1rem; margin: 1.6rem 0 .4rem; }
+.doc p, .doc ul, .doc ol, .doc table, .doc pre { margin: .8rem 0; }
+.doc li { margin: .25rem 0; }
+.doc img { max-width: 100%; height: auto; }
+.doc blockquote { margin: 1rem 0; padding: .1rem 1rem; border-left: 4px solid var(--line); color: var(--muted); }
+
+/* Inline code and blocks */
+.doc code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 3px; padding: .05em .3em; font-size: .9em; overflow-wrap: anywhere; }
+.codeblock { position: relative; margin: 1rem 0; }
+.codeblock pre { margin: 0; background: var(--ink); color: #f4f1ea; border-radius: 4px; padding: 1rem; overflow-x: auto; tab-size: 4; }
+.codeblock pre code { background: none; border: 0; padding: 0; color: inherit; font-size: .875rem; overflow-wrap: normal; }
+.copy {
+  position: absolute; top: .4rem; right: .4rem; font: inherit; font-size: .8125rem; padding: .25rem .7rem; color: var(--ink);
+  background: #f4f1ea; border: 1px solid #8d9aa6; border-radius: 3px;
+}
+.sr-status { position: absolute; left: -9999px; }
+.copy:hover { background: #fff; }
+.copy:active { background: var(--prompt); }
+
+.doc table { border-collapse: collapse; display: block; overflow-x: auto; max-width: 100%; }
+.doc th, .doc td { border: 1px solid var(--line); padding: .4rem .7rem; text-align: left; }
+.doc th { background: var(--code-bg); }
+
+/* In-page contents and pager */
+.toc { border: 1px solid var(--line); background: #fff; padding: .6rem 1rem; margin: 0 0 1.5rem; border-radius: 4px; }
+.toc h2 { font-size: .9rem; margin: 0 0 .3rem; text-transform: none; border: 0; padding: 0; color: var(--muted); }
+.toc ul { margin: 0; padding-left: 1.1rem; }
+.pager { display: flex; justify-content: space-between; gap: 1rem; margin: 2.5rem 0 1rem; }
+.pager a { display: inline-block; padding: .6rem 1rem; border: 2px solid var(--ink); border-radius: 4px; color: var(--ink); text-decoration: none; font-weight: 700; }
+.pager a:visited { color: var(--ink); }
+.pager a:hover { background: var(--ink); color: #fff; }
+.pager .next { margin-left: auto; }
+.edit { font-size: .9rem; color: var(--muted); }
+
+.foot { border-top: 1px solid var(--line); background: var(--code-bg); padding: 1rem; text-align: center; font-size: .9rem; }
+.foot p { margin: .3rem 0; }
+
+@media (max-width: 860px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .side { position: static; max-height: none; padding: 1rem 0 0; }
+  .side ul { display: flex; flex-wrap: wrap; gap: .4rem; border-left: 0; }
+  .side a, .side a:visited { border: 1px solid var(--line); border-radius: 4px; margin: 0; padding: .55rem .8rem; background: #fff; min-height: 44px; display: flex; align-items: center; }
+  .side a[aria-current="page"] { border-color: var(--accent); }
+  .top-inner { flex-wrap: wrap; }
+  .search { order: 3; flex-basis: 100%; max-width: none; }
+  .search input { min-height: 44px; }
+  .gh { min-height: 44px; display: inline-flex; align-items: center; }
+  .copy { min-height: 44px; min-width: 44px; }
+  .brand { min-height: 44px; display: inline-flex; align-items: center; }
+  .pager { flex-direction: column; }
+  .pager a { min-height: 44px; text-align: center; }
+  .pager .next { margin-left: 0; }
+  h1 { font-size: 1.6rem; }
+}
+
+@media print {
+  .top, .side, .pager, .copy, .edit { display: none; }
+  .layout { display: block; }
+}
