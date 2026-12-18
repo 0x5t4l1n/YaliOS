@@ -1,6 +1,6 @@
 /target/
 Cargo.lock
 /data/*.img
-/_site/
+/site/
 __pycache__/
 *.pyc

@@ -1,0 +1,17 @@
+/* Material's stock "deep orange" (#ff5722) gives white header text only 3.16:1. This darker orange keeps the
+   Rust-orange identity and reaches 5.6:1 (WCAG AA). Links in the dark scheme use a lighter orange (6.96:1). */
+:root,
+[data-md-color-scheme="default"],
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #bf360c;
+  --md-primary-fg-color--light: #e64a19;
+  --md-primary-fg-color--dark: #a52f0a;
+  --md-accent-fg-color: #bf360c;
+}
+[data-md-color-scheme="default"] {
+  --md-typeset-a-color: #bf360c;
+}
+[data-md-color-scheme="slate"] {
+  --md-typeset-a-color: #ff8a65;
+  --md-accent-fg-color: #ff8a65;
+}

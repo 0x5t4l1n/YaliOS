@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://yalios.w4nn4d13.in/sitemap.xml

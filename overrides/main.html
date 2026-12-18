@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{#- Open Graph, Twitter card and JSON-LD for every page. Material already adds the canonical link and description. -#}
+{% block extrahead %}
+{% if not page or not page.title %}
+  <meta name="robots" content="noindex,follow">
+{% else %}
+  {% set title = page.title ~ " | " ~ config.site_name ~ " docs" if page.title and not page.is_homepage else config.site_name ~ " documentation" %}
+  {% set description = page.meta.description if page and page.meta and page.meta.description else config.site_description %}
+  {% set image = config.site_url ~ "assets/og-image.png" %}
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <meta property="og:site_name" content="{{ config.site_name }} docs">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="{{ 'website' if page.is_homepage else 'article' }}">
+  <meta property="og:title" content="{{ title }}">
+  <meta property="og:description" content="{{ description }}">
+  <meta property="og:url" content="{{ page.canonical_url }}">
+  <meta property="og:image" content="{{ image }}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="YaliOS: a minimal no_std Rust x86_64 operating system">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ title }}">
+  <meta name="twitter:description" content="{{ description }}">
+  <meta name="twitter:image" content="{{ image }}">
+  {% if page.is_homepage %}
+  <script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "YaliOS", "description": config.site_description, "codeRepository": config.repo_url, "programmingLanguage": "Rust", "license": "https://spdx.org/licenses/GPL-2.0-only.html", "author": {"@type": "Person", "name": config.site_author, "url": "https://github.com/0x5t4l1n"}, "url": page.canonical_url} | tojson }}</script>
+  {% else %}
+  <script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "TechArticle", "headline": page.title, "description": description, "url": page.canonical_url, "inLanguage": "en", "image": image, "author": {"@type": "Person", "name": config.site_author, "url": "https://github.com/0x5t4l1n"}, "isPartOf": {"@type": "WebSite", "name": "YaliOS documentation", "url": config.site_url}} | tojson }}</script>
+  {% endif %}
+{% endif %}
+{% endblock %}
